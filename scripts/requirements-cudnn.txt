@@ -1,0 +1,1 @@
+nvidia-cudnn-cu12==8.9.7.29 --hash=sha256:adf4f59ed7a1341103822ed8df6e144f4d47ea8b10d9bf0ea0047ba738fd7b02

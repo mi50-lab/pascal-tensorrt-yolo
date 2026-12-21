@@ -1,0 +1,171 @@
+--- a/frigate/detectors/plugins/onnx.py
++++ b/frigate/detectors/plugins/onnx.py
+@@ -1,4 +1,6 @@
++import hashlib
+ import logging
++import os
+ from typing import Literal
+ 
+ import numpy as np
+@@ -39,6 +41,111 @@
+     )
+ 
+ 
++# --- Unofficial patch: TensorRT 8.6 for NVIDIA Pascal cards, made for Frigate 0.18.4 ---
++# Only used if FRIGATE_TRT86_ENGINE is set, the model is yolo-generic, both hashes match and the self-test
++# at startup gives the expected detections. Otherwise, and after any later error, the original path
++# (ONNX Runtime) is used. To go back: remove the variable and restart Frigate.
++class _Trt86:
++    def __init__(self, engine_path: str, width: int, height: int, model_path: str):
++        import ctypes
++        import sys
++
++        base = os.environ.get("FRIGATE_TRT86_BASE", "/trt86")
++        # An engine contains its weights: after a model change it would silently use the old model
++        with open(model_path, "rb") as f:
++            if hashlib.sha256(f.read()).hexdigest() != os.environ.get("FRIGATE_TRT86_ONNX_SHA256", ""):
++                raise RuntimeError("model sha256 does not match FRIGATE_TRT86_ONNX_SHA256 (model changed?)")
++        want = os.environ.get("FRIGATE_TRT86_SHA256", "")
++        with open(engine_path, "rb") as f:
++            blob = f.read()
++        if hashlib.sha256(blob).hexdigest() != want:
++            raise RuntimeError("engine sha256 does not match FRIGATE_TRT86_SHA256")
++        cudnn = f"{base}/pylib-cudnn8/nvidia/cudnn/lib"
++        for lib in ("libcudnn.so.8", "libcudnn_ops_infer.so.8", "libcudnn_cnn_infer.so.8"):
++            ctypes.CDLL(f"{cudnn}/{lib}", mode=ctypes.RTLD_GLOBAL)
++        if f"{base}/pylib" not in sys.path:
++            sys.path.insert(0, f"{base}/pylib")
++        import tensorrt as trt
++        from cuda import cudart
++
++        if not trt.__version__.startswith("8.6."):
++            raise RuntimeError(f"unexpected TensorRT {trt.__version__}")
++        self.version = trt.__version__
++        self._c = cudart
++        self.w, self.h = width, height
++        self.shape = (1, 3, height, width)
++        # Logger and runtime must live as long as the engine
++        self._log = trt.Logger(trt.Logger.WARNING)
++        self._rt = trt.Runtime(self._log)
++        self.engine = self._rt.deserialize_cuda_engine(blob)
++        if self.engine is None:
++            raise RuntimeError("engine could not be deserialized")
++        self.ctx = self.engine.create_execution_context()
++        if self.engine.num_io_tensors != 2:
++            raise RuntimeError("engine must have exactly one input and one output")
++        names = [self.engine.get_tensor_name(i) for i in range(2)]
++        inp = [n for n in names if self.engine.get_tensor_mode(n) == trt.TensorIOMode.INPUT][0]
++        out = [n for n in names if n != inp][0]
++        if tuple(self.engine.get_tensor_shape(inp)) != self.shape:
++            raise RuntimeError(f"engine input {tuple(self.engine.get_tensor_shape(inp))} != {self.shape}")
++        self.X = np.empty(self.shape, np.float32)
++        self.O = np.empty(tuple(self.engine.get_tensor_shape(out)), np.float32)
++        self.din = self._ck(cudart.cudaMalloc(self.X.nbytes))
++        self.dout = self._ck(cudart.cudaMalloc(self.O.nbytes))
++        self.st = self._ck(cudart.cudaStreamCreate())
++        self.ctx.set_tensor_address(inp, int(self.din))
++        self.ctx.set_tensor_address(out, int(self.dout))
++        try:
++            self._self_test(base)
++        except Exception:
++            self._free()  # ONNX Runtime needs the memory now
++            raise
++
++    def _free(self) -> None:
++        for release, handle in (
++            (self._c.cudaFree, self.din),
++            (self._c.cudaFree, self.dout),
++            (self._c.cudaStreamDestroy, self.st),
++        ):
++            release(handle)
++        self.ctx = self.engine = None
++
++    @staticmethod
++    def _ck(r):
++        err = r[0] if isinstance(r, tuple) else r
++        if int(err) != 0:
++            raise RuntimeError(f"CUDA error {err}")
++        return r[1] if isinstance(r, tuple) and len(r) > 1 else None
++
++    def _self_test(self, base: str) -> None:
++        image = np.load(f"{base}/selftest/image.npy")  # 1xHxWx3 uint8 RGB
++        expected = np.load(f"{base}/selftest/expected.npy")  # 20x6, from ONNX Runtime
++        x = np.transpose(image, (0, 3, 1, 2)).astype(np.float32) / 255
++        got = self.run(x)
++        want, have = expected[expected[:, 1] >= 0.4], got[got[:, 1] >= 0.4]
++        if len(want) < 2 or len(want) != len(have):
++            raise RuntimeError(f"self-test: {len(have)} detections, expected {len(want)}")
++        if not np.array_equal(want[:, 0], have[:, 0]) or not np.allclose(
++            want[:, 1:], have[:, 1:], atol=0.02, rtol=0
++        ):
++            raise RuntimeError("self-test: detections differ from reference")
++
++    def run(self, tensor_input: np.ndarray) -> np.ndarray:
++        if tensor_input.dtype != np.float32 or tuple(tensor_input.shape) != self.shape:
++            raise ValueError(f"unexpected input {tensor_input.dtype} {tensor_input.shape}")
++        c = self._c
++        np.copyto(self.X, tensor_input)
++        self._ck(c.cudaMemcpyAsync(self.din, self.X.ctypes.data, self.X.nbytes, c.cudaMemcpyKind.cudaMemcpyHostToDevice, self.st))
++        if not self.ctx.execute_async_v3(self.st):
++            raise RuntimeError("execute_async_v3 failed")
++        self._ck(c.cudaMemcpyAsync(self.O.ctypes.data, self.dout, self.O.nbytes, c.cudaMemcpyKind.cudaMemcpyDeviceToHost, self.st))
++        self._ck(c.cudaStreamSynchronize(self.st))
++        return post_process_yolo([self.O], self.w, self.h)
++
++
++# --- End of the added class ---
++
++
+ class ONNXDetector(DetectionApi):
+     type_key = DETECTOR_KEY
+ 
+@@ -48,11 +155,27 @@
+         path = detector_config.model.path
+         logger.info(f"ONNX: loading {detector_config.model.path}")
+ 
+-        self.runner = get_optimized_runner(
+-            path,
+-            detector_config.device,
+-            model_type=detector_config.model.model_type,
+-        )
++        # Patch: prefer the TensorRT 8.6 engine, ONNX Runtime stays the fallback
++        self._path = path
++        self._device = detector_config.device
++        self._trt = None
++        self._trt_failed = None  # kept referenced after an error, never used again
++        self.runner = None
++        engine = os.environ.get("FRIGATE_TRT86_ENGINE")
++        if engine and detector_config.model.model_type == ModelTypeEnum.yologeneric:
++            try:
++                self._trt = _Trt86(engine, detector_config.model.width, detector_config.model.height, path)
++                logger.info(f"ONNX: TensorRT {self._trt.version} engine active, self-test passed: {engine}")
++            except Exception as e:  # noqa: BLE001
++                logger.error(f"ONNX: TensorRT engine not used, falling back to ONNX Runtime: {e}")
++                self._trt = None
++
++        if self._trt is None:
++            self.runner = get_optimized_runner(
++                path,
++                detector_config.device,
++                model_type=detector_config.model.model_type,
++            )
+ 
+         self.onnx_model_type = detector_config.model.model_type
+         self.onnx_model_px = detector_config.model.input_pixel_format
+@@ -90,6 +213,16 @@
+         self.detect_raw(np.zeros(shape, dtype=dtype))
+ 
+     def detect_raw(self, tensor_input: np.ndarray):
++        if self._trt is not None:
++            try:
++                return self._trt.run(tensor_input)
++            except Exception as e:  # noqa: BLE001
++                logger.error(f"ONNX: TensorRT inference failed, switching to ONNX Runtime: {e}")
++                self._trt_failed, self._trt = self._trt, None
++                self.runner = get_optimized_runner(
++                    self._path, self._device, model_type=self.onnx_model_type
++                )
++
+         if self.onnx_model_type == ModelTypeEnum.dfine:
+             tensor_output = self.runner.run(
+                 {
