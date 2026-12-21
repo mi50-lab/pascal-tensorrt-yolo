@@ -70,7 +70,7 @@ If TensorRT reports an error later, the detector tries to go on with ONNX Runtim
 
 ## Who did what
 
-Felix (mi50-lab) provided the hardware, had the idea to optimise the detector and made the decisions. **Most of the code, the measurements and these texts come from AI models,** Claude and GPT-6.3 Astra. A slightly older version of the patch has been running in our own Frigate since 21 December 2026.
+Felix (mi50-lab) provided the hardware, made the decisions and had the idea to try an old TensorRT version. **Most of the code, the measurements and these texts come from AI models,** Claude and GPT-6.3 Astra. A slightly older version of the patch has been running in our own Frigate since 21 December 2026.
 
 **Nobody except us has rebuilt this yet.** If you try it, please open an issue and say which card you have and how it went, also if it failed.
 
