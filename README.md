@@ -1,6 +1,6 @@
-# pascal-tensorrt-yolo: faster YOLO on old NVIDIA cards (GTX 10 series), for Frigate NVR
+# pascal-tensorrt-yolo: faster, more efficient YOLO on old NVIDIA cards (GTX 10 series), for Frigate NVR
 
-**On our GTX 1060, the model needs 12.0 instead of 18.6 ms per image (−35 %) and finds the same objects in all 300 test images.**
+**On our GTX 1060, the model needs 12.0 instead of 18.6 ms per image (−35 %) and about a third less energy. It finds the same objects in all 300 test images.**
 
 NVIDIA marked the Pascal generation as deprecated in TensorRT 8.6, and current versions need a newer card ([support policy](https://docs.nvidia.com/deeplearning/tensorrt/latest/reference/support-policies.html)). On our card, Frigate therefore runs YOLO models with ONNX Runtime and CUDA. The old TensorRT 8.6.1 still works on Pascal and is faster. This repository shows how to put it next to the libraries in the Frigate container, build an engine from your model, check it and use it through a small patch.
 
