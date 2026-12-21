@@ -7,7 +7,7 @@
  from typing import Literal
  
  import numpy as np
-@@ -39,6 +41,111 @@
+@@ -39,6 +41,113 @@
      )
  
  
@@ -56,6 +56,8 @@
 +        names = [self.engine.get_tensor_name(i) for i in range(2)]
 +        inp = [n for n in names if self.engine.get_tensor_mode(n) == trt.TensorIOMode.INPUT][0]
 +        out = [n for n in names if n != inp][0]
++        if any(self.engine.get_tensor_dtype(n) != trt.float32 for n in names):
++            raise RuntimeError("engine input and output must be float32")
 +        if tuple(self.engine.get_tensor_shape(inp)) != self.shape:
 +            raise RuntimeError(f"engine input {tuple(self.engine.get_tensor_shape(inp))} != {self.shape}")
 +        self.X = np.empty(self.shape, np.float32)
@@ -119,7 +121,7 @@
  class ONNXDetector(DetectionApi):
      type_key = DETECTOR_KEY
  
-@@ -48,11 +155,27 @@
+@@ -48,11 +157,27 @@
          path = detector_config.model.path
          logger.info(f"ONNX: loading {detector_config.model.path}")
  
@@ -152,7 +154,7 @@
  
          self.onnx_model_type = detector_config.model.model_type
          self.onnx_model_px = detector_config.model.input_pixel_format
-@@ -90,6 +213,16 @@
+@@ -90,6 +215,16 @@
          self.detect_raw(np.zeros(shape, dtype=dtype))
  
      def detect_raw(self, tensor_input: np.ndarray):

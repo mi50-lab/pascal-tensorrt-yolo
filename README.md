@@ -8,7 +8,7 @@ NVIDIA marked the Pascal generation as deprecated in TensorRT 8.6, and current v
 
 ## Result
 
-Measured on 21 December 2026. YOLOv9-c at 320×320 (public COCO weights), 300 images from COCO val2017. Three runs each for ONNX Runtime and FP32, in alternating order, two each for FP16 and INT8. Our Frigate was running on the same card.
+Measured on 21 December 2026. YOLOv9-c at 320×320 (public COCO weights), 300 images from COCO val2017. Three runs each for ONNX Runtime and FP32, in alternating order, two each for FP16 and INT8. Our Frigate was running on the same card. **The card is limited to 80 W** instead of its normal 120 W. At full speed, both paths come close to this limit. In an earlier test with our own model, it cost about 3 % speed.
 
 | | median per image | 90th percentile | same detections |
 |---|---:|---:|---:|
@@ -24,6 +24,20 @@ Measured on 21 December 2026. YOLOv9-c at 320×320 (public COCO weights), 300 im
 - **Card memory:** during the test, the use rose by 226 MiB with TensorRT and by 432 MiB with ONNX Runtime (one run each).
 
 All runs are in [data/results.csv](data/results.csv).
+
+### Power
+
+Same model and card, three runs of 20 seconds each, median. We repeated the first 50 test images:
+
+| | ONNX Runtime | TensorRT 8.6.1, FP32 | difference |
+|---|---:|---:|---:|
+| Full speed, energy per image | 1.48 J | **0.94 J** | −36.5 % |
+| 20 images per second, power of the card | 56.9 W | **39.1 W** | −18 W |
+
+- **This is the whole card,** as reported by `nvidia-smi`, including our Frigate. Before and after the test, with only Frigate on it, the card took 8 W. The CPU is not included.
+- **Do not expect 18 W less on your electricity meter.** Frigate only sends images to the detector when something moves. The difference in this test only applies while the detector really gets 20 images per second.
+
+All runs are in [data/energy.csv](data/energy.csv).
 
 ## Is this for you?
 
@@ -43,7 +57,7 @@ The patch only uses TensorRT if all of these are true. Otherwise Frigate runs as
 2. The hashes of the engine and of the model match. An engine contains its own copy of the weights, so after a model change it would quietly keep using the old model.
 3. A self-test at every start finds the expected objects in a test image.
 
-If TensorRT reports an error later, the detector tries to go on with ONNX Runtime until the next restart. The memory of the engine stays in use until then, because freeing it after an error is not safe. If the card has too little memory left, ONNX Runtime cannot start, and Frigate has to restart the detector. We tested the normal case and five others: variable not set, wrong engine, changed model, failed self-test and an error in the middle of a run. A crash or a hang inside the driver is not covered.
+If TensorRT reports an error later, the detector tries to go on with ONNX Runtime until the next restart. The memory of the engine stays in use until then, because freeing it after an error is not safe. If the card has too little memory left, ONNX Runtime cannot start, and Frigate has to restart the detector. You can test all of this yourself. [`tests/test_fallback.py`](tests/test_fallback.py) runs the normal case and eight others: variable not set, wrong engine, changed model, engines with the wrong data type for input or output, failed self-test, missing libraries and an error in the middle of a run. On our card, all nine pass. A crash or a hang inside the driver is not covered.
 
 ## Build it
 

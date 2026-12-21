@@ -62,10 +62,17 @@ docker exec trt86-build python3 scripts/compare.py work/ort.npy work/trt.npy
 
 **Stop if** detections are missing or extra in more than a few images. A single one close to the limit of 0.4 can happen with other models.
 
+Optional: measure the power of your card with both paths, here at 20 images per second.
+
+```
+docker exec trt86-build python3 scripts/energy.py ort work/model.onnx --rate 20
+docker exec trt86-build python3 scripts/energy.py trt /trt86/model.engine --rate 20
+```
+
 Now write the self-test. It stores one picture and what ONNX Runtime finds in it:
 
 ```
-docker exec trt86-build python3 scripts/make_selftest.py work/ort.npy && docker stop trt86-build
+docker exec trt86-build python3 scripts/make_selftest.py work/ort.npy
 ```
 
 If it says `no suitable image found`, your model probably does not know the objects in these pictures, for example because it was trained for something else. Then this guide does not fit without changes.
@@ -78,11 +85,19 @@ This takes the original file out of the image, checks that it is the one the pat
 docker run --rm --entrypoint cat ghcr.io/blakeblackshear/frigate:0.18.4-tensorrt \
   /opt/frigate/frigate/detectors/plugins/onnx.py > work/onnx.py &&
 echo "7982fab3de44b1a08a388a0bf9bbbac723f1d582b1cbfa05209ac003e2c4f211  work/onnx.py" | sha256sum -c &&
-patch work/onnx.py patch/frigate-0.18.4-onnx-trt86.patch &&
-sudo cp work/onnx.py /opt/trt86/onnx.py
+patch work/onnx.py patch/frigate-0.18.4-onnx-trt86.patch
 ```
 
 **Stop if** the check does not say `OK`. Then you have another version, and the patch may not fit.
+
+Before Frigate gets the file, test it in the work container. This runs the normal case and eight faults, for example a wrong engine, and checks that the detector goes back to ONNX Runtime each time. It takes one to two minutes. Only if everything passes, the file goes to the folder for Frigate:
+
+```
+docker exec trt86-build python3 tests/test_fallback.py &&
+sudo cp work/onnx.py /opt/trt86/onnx.py && docker stop trt86-build
+```
+
+**Stop if** a line begins with `FAILED` or the command ends with another error.
 
 Now go to the folder with your Frigate's `docker-compose.yml` and make a copy of that file. Add these lines to the Frigate service, with your two hashes. If it already has `environment:` and `volumes:`, put them into the existing lists:
 
