@@ -49,6 +49,13 @@ All runs are in [data/energy.csv](data/energy.csv).
 
 Is it worth it? Only if your detector is busy. If your cameras rarely need more than a few detections per second, you will not notice the difference.
 
+### Tested cards
+
+| Card | Driver | Frigate | Model | Median per image, ONNX Runtime → TensorRT 8.6.1 FP32 |
+|---|---|---|---|---:|
+| GTX 1060 6 GB (80 W limit) | 580.196.07 | 0.18.4 | YOLOv9-c, 320×320 | 18.6 → 12.0 ms |
+| yours? | | | | [tell us](https://github.com/mi50-lab/pascal-tensorrt-yolo/issues) |
+
 ## How it stays safe
 
 The patch only uses TensorRT if all of these are true. Otherwise Frigate runs as before, with ONNX Runtime:
@@ -67,6 +74,13 @@ If TensorRT reports an error later, the detector tries to go on with ONNX Runtim
 
 - **NVIDIA's libraries.** The script downloads them from PyPI and from NVIDIA's own server, under NVIDIA's licences, and checks their checksums.
 - **Models and engines.** An engine contains the weights of its model, and it only fits the type of card it was built on. Build your own, and do not load engines from strangers.
+
+## Related projects
+
+- **[eric-cgn/inference-engine](https://github.com/eric-cgn/inference-engine)** also uses TensorRT 8.6.1 for Pascal cards. It runs as a separate server and uses Frigate's built-in ZMQ detector, so no changes to Frigate's code are needed. It supports GPUs from Pascal through Blackwell and models including Frigate+, YOLO26 and YOLO11, and has been tested on a GTX 1050 Ti. If you do not want to replace a file in Frigate, look there first.
+- **[trantor-org/frigate-cuda-pascal](https://github.com/trantor-org/frigate-cuda-pascal)** is a Frigate image for Pascal cards with ONNX Runtime 1.17.1 and CUDA 11.8, without TensorRT.
+
+This project does one thing: it runs TensorRT 8.6 inside Frigate's own detector process, without a second service.
 
 ## Who did what
 

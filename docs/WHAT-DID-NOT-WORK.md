@@ -28,7 +28,7 @@ Three things stopped us at first. `scripts/get_libs.sh` takes care of all of the
 
 ## An extra service
 
-Our first version ran TensorRT in its own container, and Frigate sent it the images through its ZMQ detector. On its own, the service was fast (12 ms). Inside the running Frigate, with our own model, the median rose to between 24 and 29 ms. ONNX Runtime had shown 20 to 22 ms there. We think the time went into waking up the processes on a busy CPU with four threads, but we have not proven it. So we moved TensorRT into the detector process itself.
+Our first version ran TensorRT in its own container, and Frigate sent it the images through its ZMQ detector. On its own, the service was fast (12 ms). Inside the running Frigate, with our own model, the median rose to between 24 and 29 ms. ONNX Runtime had shown 20 to 22 ms there. We think the time went into waking up the processes on a busy CPU with four threads, but we have not proven it. So we moved TensorRT into the detector process itself. These results apply to our implementation and hardware. [eric-cgn/inference-engine](https://github.com/eric-cgn/inference-engine) uses the same server approach, but we have not benchmarked it.
 
 ## A misleading first comparison
 
