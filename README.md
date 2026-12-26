@@ -88,7 +88,7 @@ Felix (mi50-lab) provided the hardware, made the decisions and had the idea to t
 
 **Nobody except us has rebuilt this yet.** If you try it, please open an issue and say which card you have and how it went, also if it failed.
 
-Our other project: [mi50-lab](https://github.com/mi50-lab/mi50-lab), a large language model on two AMD MI50 cards.
+Our other projects: [Mistral 5 Nano on two MI50](https://github.com/mi50-lab/mistral-5-nano-mi50) and [Flash Next on two MI50](https://github.com/mi50-lab/flash-next-mi50), large language models on two AMD cards from 2018.
 
 ## Licence
 
